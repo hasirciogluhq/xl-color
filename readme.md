@@ -123,8 +123,11 @@ test/run.sh <xlc> <stdlib dir>       # what CI runs: the unit tests, then the de
 The tests and the demo import the library relatively (`"../index"`); in a project that depends on xl-color, import
 `"github.com/hasirciogluhq/xl-color"` instead.
 
-CI runs the tests on Linux and macOS (x86-64, arm64) and Windows x86-64 with the newest `xlc` and stdlib releases. A `v*` tag
-publishes a release once they pass.
+CI runs the tests on Linux and macOS (x86-64, arm64) and Windows x86-64 with the newest `xlc` and stdlib releases.
+
+Releases are made by [release-please](https://github.com/googleapis/release-please) from
+[Conventional Commits](https://www.conventionalcommits.org/) on `main` (`feat: ...`, `fix: ...`). It keeps a release pull
+request open; merging it writes `CHANGELOG.md`, tags the merge commit and creates the GitHub release.
 
 ## License
 
