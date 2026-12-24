@@ -5,7 +5,8 @@ ANSI colors and styles for terminal output, for the xlang programming language.
 ## Commits
 
 - Never add `Co-Authored-By` trailers or any AI attribution to commits, pull requests, tags or release notes unless explicitly asked.
-- Write short, clear commit messages that say what changed.
+- Write short [Conventional Commits](https://www.conventionalcommits.org/) (`feat: ...`, `fix: ...`) that say what changed.
+- release-please makes the releases from them; never edit `CHANGELOG.md` or `.release-please-manifest.json`, or push a version tag, by hand.
 
 ## Development
 
