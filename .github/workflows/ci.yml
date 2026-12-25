@@ -1,6 +1,6 @@
 name: ci
 
-# test/run.sh on Linux and Windows, with the newest xl, xlc and stdlib releases and the packages of xlang.toml
+# test/run.sh on Linux, Windows and macOS, with the newest xl, xlc and stdlib releases and the packages of xlang.toml
 # (https://hasirciogluhq.github.io/xlang-docs/compiler/ci/).
 
 on:
@@ -20,4 +20,5 @@ jobs:
   test:
     uses: hasirciogluhq/xlang/.github/workflows/xl-ci.yml@ci-v0
     with:
+      runners: '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "macos-15"]'
       run: test/run.sh
