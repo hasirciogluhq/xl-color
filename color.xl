@@ -2,31 +2,40 @@
 // (ECMA-48 section 8.3.117). 256-color and 24-bit colors are the ITU-T T.416 forms `38;5;n` and `38;2;r;g;b` (48 for the
 // background) that xterm, iTerm2, Windows Terminal, VS Code and most current terminals accept
 // (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_).
-from "std" import String, toString, format, print as writeOut, println as writeLine
+// A terminal that shows fewer colors (detect.xl) gets the nearest color it has.
+from "std" import String, Vec, Option, toString, print as writeOut, println as writeLine, eprint as writeErr, eprintln as writeErrLine
 from "attribute" import Attribute
-from "detect" import enabled
+from "detect" import ColorLevel, colorLevel
+from "rgb" import Rgb, parseHex, paletteRgb, nearestPalette, nearestBasic
 
-define RESET = "\x1b[0m"
+export define RESET = "\x1b[0m"
 define FOREGROUND = 38
 define BACKGROUND = 48
 define PALETTE = 5          // `38;5;n`: one index of the 256-color palette
 define TRUECOLOR = 2        // `38;2;r;g;b`: 24-bit color
+define STDOUT = 1
+define STDERR = 2
 
 export class Color {
-    params: String          // the parameters joined with `;`, e.g. `1;38;2;255;136;0`
+    codes: Vec<u8>          // the parameters as given, e.g. 1, 38, 2, 255, 136, 0; every one of them fits a byte
 
     fn init(self) {
-        self.params = String()
+        self.codes = Vec<u8>()
     }
 
     fn init(self, a: Attribute) {
-        self.params = String()
+        self.codes = Vec<u8>()
         self.add(a)
     }
 
     /// Adds one attribute (a style, a basic color or a basic background).
     fn add(self, a: Attribute) {
-        self.param(a as u64)
+        self.codes.push(a as u8)
+    }
+
+    /// Adds everything `other` has. Where both set the same thing, `other` wins.
+    fn add(self, other: *Color) {
+        for code in other.codes { self.codes.push(*code) }
     }
 
     /// Foreground from the 256-color palette: 0-15 the basic and bright colors, 16-231 a 6x6x6 cube, 232-255 a gray ramp.
@@ -41,12 +50,22 @@ export class Color {
 
     /// 24-bit foreground.
     fn rgb(self, r: u8, g: u8, b: u8) {
-        self.truecolor(FOREGROUND, r, g, b)
+        self.truecolor(FOREGROUND, Rgb { r: r, g: g, b: b })
     }
 
     /// 24-bit background.
     fn bgRgb(self, r: u8, g: u8, b: u8) {
-        self.truecolor(BACKGROUND, r, g, b)
+        self.truecolor(BACKGROUND, Rgb { r: r, g: g, b: b })
+    }
+
+    /// 24-bit foreground from an `Rgb` value.
+    fn rgb(self, c: Rgb) {
+        self.truecolor(FOREGROUND, c)
+    }
+
+    /// 24-bit background from an `Rgb` value.
+    fn bgRgb(self, c: Rgb) {
+        self.truecolor(BACKGROUND, c)
     }
 
     /// 24-bit foreground from `#rrggbb`, `rrggbb`, `#rgb` or `rgb`; false, and nothing added, for anything else.
@@ -61,25 +80,81 @@ export class Color {
 
     /// True when nothing was added.
     fn isEmpty(self) -> bool {
-        return self.params.length() == 0
+        return self.codes.isEmpty()
     }
 
-    /// The sequence that turns the attributes on; empty when escape sequences are off (`enabled`) or nothing was added.
+    fn clone(self) -> Color {
+        local copy = Color()
+        copy.add(self)
+        return copy
+    }
+
+    /// The sequence that turns the attributes on; empty when standard output shows no colors (`enabled`) or nothing was added.
     fn sequence(self) -> String {
-        return enabled() && !self.isEmpty() ? format("\x1b[{}m", &self.params) : String()
+        return self.sequence(STDOUT)
     }
 
-    /// `s` between the sequence and a reset; `s` unchanged when the sequence is empty.
-    fn wrap(self, s: str) -> String {
-        local out = self.sequence()
-        if out.length() == 0 { return String(s) }
-        out.append(s)
-        out.append(RESET)
+    /// The sequence for the stream `fd` (1 standard output, 2 standard error).
+    fn sequence(self, fd: i32) -> String {
+        local level = colorLevel(fd)
+        local out = String()
+        if level == ColorLevel.None || self.isEmpty() { return out }
+        out.append("\x1b[")
+        local i: usize = 0
+        while i < self.codes.length() {
+            if i > 0 { out.push(b';') }
+            local code = *self.codes.get(i)
+            if code != FOREGROUND && code != BACKGROUND {
+                number(&out, code)
+                i++
+            } else if *self.codes.get(i + 1) == PALETTE {
+                writePalette(&out, code, *self.codes.get(i + 2), level)
+                i += 3
+            } else {
+                writeTruecolor(&out, code, Rgb { r: *self.codes.get(i + 2), g: *self.codes.get(i + 3), b: *self.codes.get(i + 4) }, level)
+                i += 5
+            }
+        }
+        out.push(b'm')
         return out
     }
 
+    /// `s` between the sequence and a reset; `s` unchanged when the sequence is empty. Text that is already colored keeps its
+    /// colors, and this color comes back after them: with `b` made by `bold`, `a b c` in red is red to the end. A line break is
+    /// written uncolored, so a background never fills the rest of the line.
+    fn wrap(self, s: str) -> String {
+        return self.wrap(s, STDOUT)
+    }
+
     fn wrap(self, s: *String) -> String {
-        return self.wrap(s.asStr())
+        return self.wrap(s.asStr(), STDOUT)
+    }
+
+    /// `wrap` for text that goes to the stream `fd` (1 standard output, 2 standard error).
+    fn wrap(self, s: str, fd: i32) -> String {
+        local open = self.sequence(fd)
+        if open.length() == 0 { return String(s) }
+        local out = String()
+        local on = false            // `open` is in effect at the end of `out`
+        local i: usize = 0
+        while i < s.len {
+            local reset = resetLength(s, i)
+            if reset > 0 {
+                out.append(RESET)
+                on = false
+                i += reset
+                continue
+            }
+            local lineBreak = s[i] == b'\n' || (s[i] == b'\r' && i + 1 < s.len && s[i + 1] == b'\n')
+            if on == lineBreak {
+                if on { out.append(RESET) } else { out.append(&open) }
+                on = !on
+            }
+            out.push(s[i])
+            i++
+        }
+        if on { out.append(RESET) }
+        return out
     }
 
     /// Writes `s`, wrapped, to standard output.
@@ -92,50 +167,80 @@ export class Color {
     /// into the next line.
     fn println(self, s: str) {
         local text = self.wrap(s)
-        writeLine(text.asStr())
+        writeLine(&text)
     }
 
-    fn palette(self, layer: u64, n: u8) {
-        self.param(layer)
-        self.param(PALETTE)
-        self.param(n)
+    /// Writes `s`, wrapped, to standard error, colored when standard error is a terminal.
+    fn eprint(self, s: str) {
+        local text = self.wrap(s, STDERR)
+        writeErr(&text)
     }
 
-    fn truecolor(self, layer: u64, r: u8, g: u8, b: u8) {
-        self.param(layer)
-        self.param(TRUECOLOR)
-        self.param(r)
-        self.param(g)
-        self.param(b)
+    /// Writes `s`, wrapped, and a line break to standard error.
+    fn eprintln(self, s: str) {
+        local text = self.wrap(s, STDERR)
+        writeErrLine(&text)
     }
 
-    fn hexColor(self, layer: u64, code: str) -> bool {
-        local digits = String(code)
-        if digits.startsWith("#") { digits = digits.slice(1, digits.length() - 1) }
-        local short = digits.length() == 3
-        if !short && digits.length() != 6 { return false }
-        local rgb: [u8; 3]
-        for channel, i in rgb {
-            local hi = nibble(digits.at(short ? i : 2 * i))
-            local lo = short ? hi : nibble(digits.at(2 * i + 1))
-            if hi < 0 || lo < 0 { return false }
-            *channel = (hi * 16 + lo) as u8
+    fn palette(self, layer: u8, n: u8) {
+        for code in [layer, PALETTE as u8, n] { self.codes.push(*code) }
+    }
+
+    fn truecolor(self, layer: u8, c: Rgb) {
+        for code in [layer, TRUECOLOR as u8, c.r, c.g, c.b] { self.codes.push(*code) }
+    }
+
+    fn hexColor(self, layer: u8, code: str) -> bool {
+        switch parseHex(code) {
+            case Option.Some(c) {
+                self.truecolor(layer, c)
+                return true
+            }
+            case Option.None { }
         }
-        self.truecolor(layer, rgb[0], rgb[1], rgb[2])
-        return true
-    }
-
-    fn param(self, n: u64) {
-        if !self.isEmpty() { self.params.push(59) }     // `;`
-        local digits = toString(n)
-        self.params.append(&digits)
+        return false
     }
 }
 
-/// The value of one hex digit, or -1.
-fn nibble(c: u8) -> i32 {
-    if c >= 48 && c <= 57 { return (c - 48) as i32 }         // 0-9
-    if c >= 97 && c <= 102 { return (c - 87) as i32 }        // a-f
-    if c >= 65 && c <= 70 { return (c - 55) as i32 }         // A-F
-    return -1
+/// The length of a reset (`ESC [ 0 m` or its short form `ESC [ m`) at `s[i..]`, or 0.
+fn resetLength(s: str, i: usize) -> usize {
+    if s[i] != 27 || i + 2 >= s.len || s[i + 1] != b'[' { return 0 }
+    if s[i + 2] == b'm' { return 3 }
+    return i + 3 < s.len && s[i + 2] == b'0' && s[i + 3] == b'm' ? 4 : 0
+}
+
+fn number(out: *String, n: u8) {
+    out.append(toString(n as u64))
+}
+
+fn writePalette(out: *String, layer: u8, n: u8, level: ColorLevel) {
+    if level == ColorLevel.Basic {
+        writeBasic(out, layer, n < 16 ? n : nearestBasic(paletteRgb(n)))
+        return
+    }
+    number(out, layer)
+    out.append(";5;")
+    number(out, n)
+}
+
+fn writeTruecolor(out: *String, layer: u8, c: Rgb, level: ColorLevel) {
+    if level == ColorLevel.Basic {
+        writeBasic(out, layer, nearestBasic(c))
+        return
+    }
+    if level == ColorLevel.Palette {
+        writePalette(out, layer, nearestPalette(c), level)
+        return
+    }
+    number(out, layer)
+    out.append(";2")
+    for v in [c.r, c.g, c.b] {
+        out.push(b';')
+        number(out, *v)
+    }
+}
+
+/// Basic color 0-15: 30-37 and 90-97, the background 10 higher (`Attribute`).
+fn writeBasic(out: *String, layer: u8, n: u8) {
+    number(out, (n < 8 ? 30 + n : 82 + n) + (layer == BACKGROUND ? 10 : 0))
 }

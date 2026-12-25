@@ -1,7 +1,7 @@
-// Unit tests: the sequences built for each kind of color, the on/off switch and `strip`. Escape sequences are forced on (or
+// Unit tests: the sequences built for each kind of color, the levels, nesting and the on/off switch. Escape sequences are forced on (or
 // off) with `setEnabled`, so the result does not depend on the terminal or the environment.
-from "std" import String, Suite, T, suiteInit, test, suiteRun, expectEqStr, expectTrue, expectFalse
-from "../index" import Attribute, Color, style, setEnabled, resetEnabled, red, bold, gray, strip
+from "std" import String, Suite, T, suiteInit, test, suiteRun, expectEq, expectEqStr, expectTrue, expectFalse
+from "../index" import Attribute, Color, ColorLevel, Rgb, style, setEnabled, setLevel, resetEnabled, red, bold, gray, bgRed, overline, hsl
 
 fn same(t: *T, got: String, want: str) {
     expectEqStr(t, got.asStr(), want)
@@ -60,20 +60,67 @@ fn switchedOff(t: *T) {
     resetEnabled()
 }
 
-fn stripping(t: *T) {
+fn levels(t: *T) {
+    local c = Color(Attribute.Bold)
+    c.hex("#ff8800")
+    c.bg256(196)
+    setLevel(ColorLevel.Palette)
+    same(t, c.sequence(), "\x1b[1;38;5;208;48;5;196m")
+    setLevel(ColorLevel.Basic)
+    same(t, c.sequence(), "\x1b[1;33;101m")
+    setLevel(ColorLevel.None)
+    same(t, c.wrap("x"), "x")
+    // The gray ramp and the ends of the cube.
+    setLevel(ColorLevel.Palette)
+    local grays = Color()
+    grays.rgb(128, 128, 128)
+    grays.bgRgb(255, 255, 255)
+    same(t, grays.sequence(), "\x1b[38;5;244;48;5;231m")
+    setLevel(ColorLevel.Basic)
+    local low = Color()
+    low.fg256(3)
+    low.bg256(12)
+    same(t, low.sequence(), "\x1b[33;104m")
+}
+
+fn nesting(t: *T) {
     setEnabled(true)
-    local c = Color()
-    c.rgb(1, 2, 3)
-    local colored = c.wrap("rgb")
-    same(t, strip(colored.asStr()), "rgb")
-    local mixed = red("a")
-    mixed.append(" b ")
-    local tail = bold("c")
-    mixed.append(&tail)
-    same(t, strip(mixed.asStr()), "a b c")
-    same(t, strip("no escapes"), "no escapes")
-    same(t, strip("lone \x1b and \x1b\x1b[1mend"), "lone \x1b and \x1bend")
-    same(t, strip("cut \x1b"), "cut \x1b")
+    local text = String("a ")
+    text.append(bold("b"))
+    text.append(" c")
+    same(t, red(text.asStr()), "\x1b[31ma \x1b[1mb\x1b[0m\x1b[31m c\x1b[0m")
+    local inner = bold("b")
+    same(t, red(inner.asStr()), "\x1b[31m\x1b[1mb\x1b[0m")
+    same(t, red("a\x1b[mb"), "\x1b[31ma\x1b[0m\x1b[31mb\x1b[0m")
+}
+
+fn lineBreaks(t: *T) {
+    setEnabled(true)
+    same(t, bgRed("a\nb"), "\x1b[41ma\x1b[0m\n\x1b[41mb\x1b[0m")
+    same(t, bgRed("a\r\n\nb\n"), "\x1b[41ma\x1b[0m\r\n\n\x1b[41mb\x1b[0m\n")
+    same(t, bgRed(""), "")
+}
+
+fn values(t: *T) {
+    setEnabled(true)
+    same(t, overline("o"), "\x1b[53mo\x1b[0m")
+    local c = Color(Attribute.Bold)
+    c.rgb(hsl(120.0, 1.0, 0.5))
+    c.bgRgb(Rgb { r: 1, g: 2, b: 3 })
+    same(t, c.sequence(), "\x1b[1;38;2;0;255;0;48;2;1;2;3m")
+    local copy = c.clone()
+    copy.add(Attribute.Italic)
+    same(t, copy.sequence(), "\x1b[1;38;2;0;255;0;48;2;1;2;3;3m")
+    same(t, c.sequence(), "\x1b[1;38;2;0;255;0;48;2;1;2;3m")
+    for hue, i in [0.0, 60.0, 210.0, 360.0, -120.0] {
+        local wanted = [0xff0000, 0xffff00, 0x0080ff, 0xff0000, 0x0000ff]
+        local h = hsl(*hue, 1.0, 0.5)
+        expectEq(t, (h.r as i64 << 16) + (h.g as i64 << 8) + h.b as i64, wanted[i] as i64)
+    }
+    local middle = Rgb { r: 0, g: 100, b: 255 }.mix(Rgb { r: 255, g: 0, b: 255 }, 0.5)
+    expectEq(t, middle.r as i64, 128)
+    expectEq(t, middle.g as i64, 50)
+    expectEq(t, middle.b as i64, 255)
 }
 
 @entry fn main() -> i32 {
@@ -84,6 +131,9 @@ fn stripping(t: *T) {
     test(&s, "256 colors and rgb", extended)
     test(&s, "hex codes", hex)
     test(&s, "switched off", switchedOff)
-    test(&s, "strip", stripping)
+    test(&s, "fewer colors", levels)
+    test(&s, "nested colors", nesting)
+    test(&s, "line breaks", lineBreaks)
+    test(&s, "color values", values)
     return suiteRun(&s)
 }

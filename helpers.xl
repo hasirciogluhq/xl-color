@@ -34,10 +34,23 @@ export fn hiMagenta(s: str) -> String { return paint(Attribute.FgHiMagenta, s) }
 export fn hiCyan(s: str) -> String { return paint(Attribute.FgHiCyan, s) }
 export fn hiWhite(s: str) -> String { return paint(Attribute.FgHiWhite, s) }
 
+export fn bgBlack(s: str) -> String { return paint(Attribute.BgBlack, s) }
+export fn bgRed(s: str) -> String { return paint(Attribute.BgRed, s) }
+export fn bgGreen(s: str) -> String { return paint(Attribute.BgGreen, s) }
+export fn bgYellow(s: str) -> String { return paint(Attribute.BgYellow, s) }
+export fn bgBlue(s: str) -> String { return paint(Attribute.BgBlue, s) }
+export fn bgMagenta(s: str) -> String { return paint(Attribute.BgMagenta, s) }
+export fn bgCyan(s: str) -> String { return paint(Attribute.BgCyan, s) }
+export fn bgWhite(s: str) -> String { return paint(Attribute.BgWhite, s) }
+
 export fn bold(s: str) -> String { return paint(Attribute.Bold, s) }
 export fn faint(s: str) -> String { return paint(Attribute.Faint, s) }
 export fn italic(s: str) -> String { return paint(Attribute.Italic, s) }
 export fn underline(s: str) -> String { return paint(Attribute.Underline, s) }
+export fn doubleUnderline(s: str) -> String { return paint(Attribute.DoubleUnderline, s) }
+export fn overline(s: str) -> String { return paint(Attribute.Overline, s) }
+export fn blink(s: str) -> String { return paint(Attribute.Blink, s) }
+export fn hidden(s: str) -> String { return paint(Attribute.Hidden, s) }
 export fn reverse(s: str) -> String { return paint(Attribute.Reverse, s) }
 export fn strike(s: str) -> String { return paint(Attribute.Strike, s) }
 
