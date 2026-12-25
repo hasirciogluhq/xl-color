@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/hasirciogluhq/xl-color/compare/v0.2.1...v0.2.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* keep the sources in src/ ([#7](https://github.com/hasirciogluhq/xl-color/issues/7)) ([49e2607](https://github.com/hasirciogluhq/xl-color/commit/49e260776d0419870769e36a97f90c7f28b7aedc))
+
 ## [0.2.1](https://github.com/hasirciogluhq/xl-color/compare/v0.2.0...v0.2.1) (2026-12-25)
 
 
