@@ -79,12 +79,18 @@ fn detect(fd: i32) -> ColorLevel {
     local terminal = files.isTerminal(fd)
 #if os == "windows"
     local console = terminal && files.enableEscapes(fd)
-    local speaks = console || isSet(&env, "WT_SESSION") || isSet(&env, "ANSICON") || isSet(&env, "TERM_PROGRAM")
-        || isSet(&env, "TERM") || value(&env, "ConEmuANSI").equals("ON")
-    return decide(&env, terminal && speaks, console)
+    return decide(&env, terminal && (console || interprets(&env)), console)
 #else
     return decide(&env, terminal, false)
 #endif
+}
+
+/// Whether the environment `env` names a terminal on Windows that interprets escape sequences without the console's help.
+export fn interprets(env: *Vec<String>) -> bool {
+    for name in ["WT_SESSION", "ANSICON", "TERM_PROGRAM", "TERM"] {
+        if isSet(env, *name) { return true }
+    }
+    return value(env, "ConEmuANSI").equals("ON")
 }
 
 /// The level for the environment `env` (`NAME=value` entries). `terminal`: the stream is a terminal that interprets escape
