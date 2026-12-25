@@ -1,6 +1,6 @@
 // Every kind of color once: `xl run examples/demo.xl` (NO_COLOR=1 or a pipe shows the plain text).
 from "std" import println
-from "../index" import Attribute, Color, style, red, green, yellow, cyan, gray, bold
+from "../index" import Attribute, Color, Rgb, style, red, green, yellow, cyan, gray, bold, markup, gradient, rainbow, link, padEnd
 
 @entry fn main() -> i32 {
     println(red("error: something failed").asStr())
@@ -21,5 +21,19 @@ from "../index" import Attribute, Color, style, red, green, yellow, cyan, gray, 
     badge.fg256(16)
     badge.bg256(214)
     badge.println(" 256-color badge ")
+
+    println(markup("[bold red]error:[/] cannot open [underline]notes.txt[/]").asStr())
+    println(gradient("from violet to orange, one column at a time", Rgb { r: 138, g: 43, b: 226 }, Rgb { r: 255, g: 136, b: 0 }).asStr())
+    println(rainbow("every color of the rainbow").asStr())
+    println(link("the xl-color repository", "https://github.com/hasirciogluhq/xl-color").asStr())
+
+    // Colored cells line up: `padEnd` counts columns, not bytes.
+    for name in ["ok", "çalışıyor", "日本語"] {
+        local cell = green(*name)
+        println("| {} |", padEnd(cell.asStr(), 12))
+    }
+
+    local warning = style(Attribute.FgYellow)
+    warning.eprintln("this line goes to standard error")
     return 0
 }

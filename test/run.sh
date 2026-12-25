@@ -23,7 +23,7 @@ done
 
 # Standard output is a pipe here, so detection switches the sequences off; FORCE_COLOR switches them back on.
 if build "$root/examples/demo.xl" "$work/demo$exe" 2>"$work/demo.err"; then
-  plain=$("$work/demo$exe"); forced=$(FORCE_COLOR=1 "$work/demo$exe")
+  plain=$("$work/demo$exe" 2>/dev/null); forced=$(FORCE_COLOR=1 "$work/demo$exe" 2>/dev/null)
   if [[ "$plain" != *$'\x1b'* && "$plain" == *"24-bit orange"* && "$forced" == *$'\x1b[38;2;255;136;0m'* ]]; then
     echo "ok   [demo]"; pass=$((pass + 1))
   else

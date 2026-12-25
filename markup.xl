@@ -1,0 +1,73 @@
+// Styles inside a text: `markup("[bold red]error:[/] no such file")`.
+from "std" import String, Vec, Option, replaceAll
+from "color" import Color
+from "names" import parseStyle
+
+define STDOUT = 1
+
+/// `s` with its tags turned into colors for standard output. `[style]` (see `parseStyle`) starts a style on top of the ones
+/// already open and `[/]` ends the last one; a style still open at the end stops there. `[[` is a plain `[`, and brackets that
+/// hold no style stay as they are, so `list[0]` needs nothing. Text from outside goes through `escapeMarkup` first.
+export fn markup(s: str) -> String {
+    return markup(s, STDOUT)
+}
+
+/// `markup` for the stream `fd` (1 standard output, 2 standard error).
+export fn markup(s: str, fd: i32) -> String {
+    local out = String()
+    local open = Vec<Color>()       // each one holds everything in effect at its depth
+    local text = String()           // since the last tag
+    local i: usize = 0
+    while i < s.len {
+        local n = tagLength(s, i)
+        if n == 0 {
+            text.push(s[i])
+            // The second `[` of an escaped one is skipped.
+            i += s[i] == b'[' && i + 1 < s.len && s[i + 1] == b'[' ? 2 : 1
+            continue
+        }
+        local tag = s[i + 1..i + n - 1]
+        if tag.len == 1 && tag[0] == b'/' {
+            if open.isEmpty() {
+                text.append("[/]")
+            } else {
+                flush(&out, &text, &open, fd)
+                open.truncate(open.length() - 1)
+            }
+        } else {
+            switch parseStyle(tag) {
+                case Option.Some(added) {
+                    flush(&out, &text, &open, fd)
+                    local style = open.isEmpty() ? Color() : open.last().clone()
+                    style.add(&added)
+                    open.push(style)
+                }
+                case Option.None { text.append(s[i..i + n]) }
+            }
+        }
+        i += n
+    }
+    flush(&out, &text, &open, fd)
+    return out
+}
+
+/// `s` with every `[` doubled, so `markup` prints it as it is.
+export fn escapeMarkup(s: str) -> String {
+    return replaceAll(s, "[", "[[")
+}
+
+/// The length of `[...]` at `s[i..]`, or 0: no `[` there, an escaped one, or no `]` before the next `[` or the end.
+fn tagLength(s: str, i: usize) -> usize {
+    if s[i] != b'[' { return 0 }
+    for at in i + 1..s.len {
+        if s[at] == b']' { return at + 1 - i }
+        if s[at] == b'[' { return 0 }
+    }
+    return 0
+}
+
+/// Moves `text` to `out` in the innermost open style.
+fn flush(out: *String, text: *String, open: *Vec<Color>, fd: i32) {
+    if open.isEmpty() { out.append(text) } else { out.append(open.last().wrap(text.asStr(), fd)) }
+    text.clear()
+}
