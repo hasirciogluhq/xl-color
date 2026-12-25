@@ -1,7 +1,7 @@
 // Unit tests: the sequences built for each kind of color, the levels, nesting and the on/off switch. Escape sequences are forced on (or
 // off) with `setEnabled`, so the result does not depend on the terminal or the environment.
 from "std" import String, Suite, T, suiteInit, test, suiteRun, expectEq, expectEqStr, expectTrue, expectFalse
-from "../index" import Attribute, Color, ColorLevel, Rgb, style, setEnabled, setLevel, resetEnabled, red, bold, gray, bgRed, overline, hsl
+from "../src/index" import Attribute, Color, ColorLevel, Rgb, style, setEnabled, setLevel, resetEnabled, red, bold, gray, bgRed, overline, hsl
 
 fn same(t: *T, got: String, want: str) {
     expectEqStr(t, got.asStr(), want)

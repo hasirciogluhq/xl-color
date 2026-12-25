@@ -1,5 +1,6 @@
 [package]
 name = "xl-color"
 description = "ANSI colors and styles for terminal output"
+root = "src"
 
 [dependencies]
