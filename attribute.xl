@@ -11,6 +11,8 @@ export enum Attribute: u8 {
     Reverse = 7,
     Hidden,
     Strike,
+    DoubleUnderline = 21,
+    Overline = 53,
 
     FgBlack = 30,
     FgRed,

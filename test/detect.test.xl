@@ -1,0 +1,43 @@
+// Unit tests: the level `decide` picks for an environment, without reading the real one.
+from "std" import String, Vec, Suite, T, suiteInit, test, suiteRun, expectEq, split
+from "../detect" import ColorLevel, decide
+
+/// Expects `want` for the environment `vars` (`NAME=value`, separated by spaces).
+fn level(t: *T, vars: str, terminal: bool, want: ColorLevel) {
+    local env = split(vars, " ")
+    expectEq(t, decide(&env, terminal, false) as i64, want as i64)
+}
+
+fn terminals(t: *T) {
+    level(t, "TERM=xterm", true, ColorLevel.Basic)
+    level(t, "", true, ColorLevel.Basic)
+    level(t, "TERM=xterm-256color", true, ColorLevel.Palette)
+    level(t, "TERM=xterm-256color COLORTERM=truecolor", true, ColorLevel.TrueColor)
+    level(t, "TERM=xterm-kitty", true, ColorLevel.TrueColor)
+    level(t, "TERM=xterm-256color TERM_PROGRAM=vscode", true, ColorLevel.TrueColor)
+    level(t, "TERM=xterm-256color TERM_PROGRAM=Apple_Terminal", true, ColorLevel.Palette)
+    level(t, "TERM=dumb COLORTERM=truecolor", true, ColorLevel.None)
+    level(t, "TERM=xterm-256color", false, ColorLevel.None)
+    local windows = Vec<String>()
+    expectEq(t, decide(&windows, true, true) as i64, ColorLevel.TrueColor as i64)
+}
+
+fn switches(t: *T) {
+    level(t, "TERM=xterm NO_COLOR=1", true, ColorLevel.None)
+    level(t, "TERM=xterm NO_COLOR=", true, ColorLevel.Basic)
+    level(t, "TERM=xterm CLICOLOR=0", true, ColorLevel.None)
+    level(t, "CLICOLOR_FORCE=1", false, ColorLevel.TrueColor)
+    level(t, "CLICOLOR_FORCE=0", false, ColorLevel.None)
+    level(t, "CLICOLOR_FORCE=1 NO_COLOR=1", false, ColorLevel.None)
+    level(t, "FORCE_COLOR=1 NO_COLOR=1", false, ColorLevel.TrueColor)
+    level(t, "FORCE_COLOR=0 TERM=xterm", true, ColorLevel.None)
+    level(t, "FORCE_COLOR=2", false, ColorLevel.Palette)
+}
+
+@entry fn main() -> i32 {
+    local s: Suite
+    suiteInit(&s)
+    test(&s, "terminals", terminals)
+    test(&s, "environment switches", switches)
+    return suiteRun(&s)
+}

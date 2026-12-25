@@ -1,0 +1,116 @@
+// `Rgb`: a 24-bit color as a value, its hex and HSL forms, and the nearest color of the smaller palettes for a terminal that
+// does not show 24 bits.
+from "std" import String, Option
+
+export struct Rgb { r: u8, g: u8, b: u8 }
+
+impl Rgb {
+    /// The color `t` of the way from this one to `to`: 0.0 is this color, 1.0 is `to`.
+    fn mix(self: *Rgb, to: Rgb, t: f64) -> Rgb {
+        return Rgb { r: between(self.r, to.r, t), g: between(self.g, to.g, t), b: between(self.b, to.b, t) }
+    }
+}
+
+fn between(a: u8, b: u8, t: f64) -> u8 {
+    return channel((a as f64 + (b as f64 - a as f64) * t) / 255.0)
+}
+
+/// 0.0..1.0 to 0..255, rounded; values outside are cut off.
+fn channel(v: f64) -> u8 {
+    if v <= 0.0 { return 0 }
+    return v >= 1.0 ? 255 : (v * 255.0 + 0.5) as u8
+}
+
+/// The color of `#rrggbb`, `rrggbb`, `#rgb` or `rgb`; None for anything else.
+export fn parseHex(code: str) -> Option<Rgb> {
+    local digits = code.len > 0 && code[0] == b'#' ? code[1..] : code
+    local short = digits.len == 3
+    if !short && digits.len != 6 { return Option.None }
+    local rgb: [u8; 3] = [0; 3]
+    for out, i in rgb {
+        local hi = nibble(digits[short ? i : 2 * i])
+        local lo = short ? hi : nibble(digits[2 * i + 1])
+        if hi < 0 || lo < 0 { return Option.None }
+        *out = (hi * 16 + lo) as u8
+    }
+    return Option.Some(Rgb { r: rgb[0], g: rgb[1], b: rgb[2] })
+}
+
+/// The value of one hex digit, or -1.
+fn nibble(c: u8) -> i32 {
+    if c >= b'0' && c <= b'9' { return (c - b'0') as i32 }
+    if c >= b'a' && c <= b'f' { return (c - b'a') as i32 + 10 }
+    if c >= b'A' && c <= b'F' { return (c - b'A') as i32 + 10 }
+    return -1
+}
+
+/// The color of a hue in degrees (0 red, 120 green, 240 blue; any other turn wraps around) with a saturation and a lightness
+/// of 0.0 to 1.0 (https://www.w3.org/TR/css-color-4/#hsl-to-rgb).
+export fn hsl(hue: f64, saturation: f64, lightness: f64) -> Rgb {
+    local a = saturation * (lightness < 0.5 ? lightness : 1.0 - lightness)
+    return Rgb { r: hslChannel(0.0, hue, a, lightness), g: hslChannel(8.0, hue, a, lightness), b: hslChannel(4.0, hue, a, lightness) }
+}
+
+fn hslChannel(n: f64, hue: f64, a: f64, lightness: f64) -> u8 {
+    local k = n + hue / 30.0
+    k -= (k / 12.0) as i64 as f64 * 12.0
+    if k < 0.0 { k += 12.0 }
+    local slope = k - 3.0 < 9.0 - k ? k - 3.0 : 9.0 - k
+    if slope > 1.0 { slope = 1.0 }
+    if slope < -1.0 { slope = -1.0 }
+    return channel(lightness - a * slope)
+}
+
+// xterm's defaults for the 16 basic and bright colors (XTerm-col.ad); most terminals let the user change them, so the nearest
+// one is a guess.
+global BASIC: [u32; 16] = [
+    0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5,
+    0x7f7f7f, 0xff0000, 0x00ff00, 0xffff00, 0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff
+]
+
+fn distance(a: Rgb, b: Rgb) -> i32 {
+    local (r, g, b2) = (a.r as i32 - b.r as i32, a.g as i32 - b.g as i32, a.b as i32 - b.b as i32)
+    return r * r + g * g + b2 * b2
+}
+
+/// The color of palette index `n`: 0-15 `BASIC`, 16-231 a 6x6x6 cube with the steps 0, 95, 135, 175, 215 and 255, 232-255 the
+/// grays 8, 18, ... 238 (xterm's 256colres.pl).
+export fn paletteRgb(n: u8) -> Rgb {
+    if n < 16 {
+        local c = BASIC[n]
+        return Rgb { r: (c >> 16) as u8, g: ((c >> 8) & 0xff) as u8, b: (c & 0xff) as u8 }
+    }
+    if n >= 232 {
+        local gray = 8 + 10 * (n - 232)
+        return Rgb { r: gray, g: gray, b: gray }
+    }
+    local i = n - 16
+    return Rgb { r: cubeStep(i / 36), g: cubeStep(i / 6 % 6), b: cubeStep(i % 6) }
+}
+
+fn cubeStep(i: u8) -> u8 {
+    return i == 0 ? 0 : 55 + 40 * i
+}
+
+/// The cube step nearest to `v`.
+fn cubeIndex(v: u8) -> u8 {
+    if v < 48 { return 0 }
+    return v < 115 ? 1 : (v - 35) / 40
+}
+
+/// The index of the 256-color palette nearest to `c`. Only the cube and the grays are used: the first 16 differ per terminal.
+export fn nearestPalette(c: Rgb) -> u8 {
+    local cube = 16 + 36 * cubeIndex(c.r) + 6 * cubeIndex(c.g) + cubeIndex(c.b)
+    local mean = (c.r as i32 + c.g as i32 + c.b as i32) / 3
+    local gray = (mean < 8 ? 232 : mean > 238 ? 255 : 232 + (mean - 3) / 10) as u8
+    return distance(c, paletteRgb(gray)) < distance(c, paletteRgb(cube)) ? gray : cube
+}
+
+/// The index (0-15) of the basic or bright color nearest to `c`.
+export fn nearestBasic(c: Rgb) -> u8 {
+    local best: u8 = 0
+    for i in 1..16 {
+        if distance(c, paletteRgb(i as u8)) < distance(c, paletteRgb(best)) { best = i as u8 }
+    }
+    return best
+}

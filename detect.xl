@@ -1,59 +1,128 @@
-// Whether escape sequences are written at all. Decided once per program, on first use, unless `setEnabled` forces it:
-//   1. FORCE_COLOR set and not empty: on (https://force-color.org).
+// How many colors the output can show, and so whether escape sequences are written at all. Decided once per stream, on first
+// use, unless `setLevel` or `setEnabled` forces it:
+//   1. FORCE_COLOR set and not empty: `0` or `false` off, `2` the 256-color palette, `3` and anything else every color
+//      (https://force-color.org; the numbers are those of Node.js, https://nodejs.org/api/cli.html#force_color1-2-3).
 //   2. NO_COLOR set and not empty: off (https://no-color.org).
-//   3. TERM=dumb: off (a terminal without cursor or attribute control, terminfo(5)).
-//   4. Standard output is not a terminal (a file or a pipe): off.
-//   5. Windows: on when the console takes ENABLE_VIRTUAL_TERMINAL_PROCESSING (`files.enableEscapes`, Windows 10 1511 and
-//      later, https://learn.microsoft.com/en-us/windows/console/console-virtual-terminal-sequences), or when a terminal
-//      interprets the sequences itself (Windows Terminal sets WT_SESSION, ConEmu sets ConEmuANSI=ON, ANSICON sets ANSICON,
-//      VS Code and others set TERM_PROGRAM, MSYS2/Cygwin/Git Bash set TERM).
-from "std" import String, Option, files
-from "std/os/env" import get
+//   3. CLICOLOR_FORCE set, not empty and not `0`: every color (https://bixense.com/clicolors/).
+//   4. CLICOLOR=0, or TERM=dumb (a terminal without cursor or attribute control, terminfo(5)): off.
+//   5. The stream is not a terminal (a file or a pipe): off.
+//   6. Windows: every color when the console takes ENABLE_VIRTUAL_TERMINAL_PROCESSING (`files.enableEscapes`, Windows 10 1511
+//      and later, https://learn.microsoft.com/en-us/windows/console/console-virtual-terminal-sequences). Otherwise only in a
+//      terminal that interprets the sequences itself (Windows Terminal sets WT_SESSION, ConEmu sets ConEmuANSI=ON, ANSICON
+//      sets ANSICON, VS Code and others set TERM_PROGRAM, MSYS2/Cygwin/Git Bash set TERM).
+//   7. COLORTERM, TERM_PROGRAM and TERM name the depth; a terminal that says nothing gets the 16 basic colors.
+from "std" import String, Vec, Option, files
+from "std/os/env" import list, lookup
 
-define AUTO = 0
-define ON = 1
-define OFF = 2
+/// How many colors an output shows. `Color` turns a color the output cannot show into the nearest one it can.
+export enum ColorLevel: u8 {
+    None,               // no escape sequences at all
+    Basic,              // styles and the 16 basic and bright colors
+    Palette,            // the 256-color palette too
+    TrueColor           // 24-bit colors too
+}
 
-global forced: i32 = AUTO
-global detected: i32 = AUTO
+define UNKNOWN = -1
+define STDOUT = 1
+define STDERR = 2
 
-/// Forces escape sequences on or off for the whole program, whatever the environment and the terminal say.
+global forced: i32 = UNKNOWN
+global detectedOut: i32 = UNKNOWN
+global detectedErr: i32 = UNKNOWN
+
+/// Forces the level for the whole program, whatever the environment and the terminal say.
+export fn setLevel(level: ColorLevel) {
+    forced = level as i32
+}
+
+/// Forces escape sequences on (with every color) or off for the whole program.
 export fn setEnabled(on: bool) {
-    forced = on ? ON : OFF
+    setLevel(on ? ColorLevel.TrueColor : ColorLevel.None)
 }
 
-/// Goes back to detection (the environment and the terminal) after `setEnabled`.
+/// Goes back to detection (the environment and the terminal) after `setLevel` or `setEnabled`.
 export fn resetEnabled() {
-    forced = AUTO
+    forced = UNKNOWN
 }
 
-/// True when escape sequences are written.
+/// The level of standard output.
+export fn colorLevel() -> ColorLevel {
+    return colorLevel(STDOUT)
+}
+
+/// The level of the stream `fd`: 1 standard output, 2 standard error.
+export fn colorLevel(fd: i32) -> ColorLevel {
+    if forced != UNKNOWN { return forced as ColorLevel }
+    if fd == STDOUT {
+        if detectedOut == UNKNOWN { detectedOut = detect(fd) as i32 }
+        return detectedOut as ColorLevel
+    }
+    if fd == STDERR {
+        if detectedErr == UNKNOWN { detectedErr = detect(fd) as i32 }
+        return detectedErr as ColorLevel
+    }
+    return detect(fd)
+}
+
+/// True when escape sequences are written to standard output.
 export fn enabled() -> bool {
-    if forced != AUTO { return forced == ON }
-    if detected == AUTO { detected = detect() ? ON : OFF }
-    return detected == ON
+    return enabled(STDOUT)
 }
 
-fn detect() -> bool {
-    if isSet("FORCE_COLOR") { return true }
-    if isSet("NO_COLOR") || value("TERM").equals("dumb") || !files.isTerminal(1) { return false }
+/// True when escape sequences are written to the stream `fd`.
+export fn enabled(fd: i32) -> bool {
+    return colorLevel(fd) != ColorLevel.None
+}
+
+fn detect(fd: i32) -> ColorLevel {
+    local env = list()
+    local terminal = files.isTerminal(fd)
 #if os == "windows"
-    return files.enableEscapes(1) || isSet("WT_SESSION") || isSet("ANSICON") || isSet("TERM_PROGRAM") || isSet("TERM") || value("ConEmuANSI").equals("ON")
+    local console = terminal && files.enableEscapes(fd)
+    local speaks = console || isSet(&env, "WT_SESSION") || isSet(&env, "ANSICON") || isSet(&env, "TERM_PROGRAM")
+        || isSet(&env, "TERM") || value(&env, "ConEmuANSI").equals("ON")
+    return decide(&env, terminal && speaks, console)
 #else
-    return true
+    return decide(&env, terminal, false)
 #endif
 }
 
-/// The value of the environment variable `name`, empty when it is not set.
-fn value(name: str) -> String {
+/// The level for the environment `env` (`NAME=value` entries). `terminal`: the stream is a terminal that interprets escape
+/// sequences; `trueColor`: that terminal is known to show 24-bit colors.
+export fn decide(env: *Vec<String>, terminal: bool, trueColor: bool) -> ColorLevel {
+    local force = value(env, "FORCE_COLOR")
+    if force.length() > 0 {
+        if force.equals("0") || force.equals("false") { return ColorLevel.None }
+        return force.equals("2") ? ColorLevel.Palette : ColorLevel.TrueColor
+    }
+    if isSet(env, "NO_COLOR") { return ColorLevel.None }
+    if isSet(env, "CLICOLOR_FORCE") && !value(env, "CLICOLOR_FORCE").equals("0") { return ColorLevel.TrueColor }
+    local term = value(env, "TERM")
+    if !terminal || term.equals("dumb") || value(env, "CLICOLOR").equals("0") { return ColorLevel.None }
+
+    local depth = value(env, "COLORTERM")
+    if trueColor || depth.equals("truecolor") || depth.equals("24bit") || isSet(env, "WT_SESSION") { return ColorLevel.TrueColor }
+    local program = value(env, "TERM_PROGRAM")
+    for name in ["iTerm.app", "vscode", "WezTerm", "ghostty", "Hyper", "rio"] {
+        if program.equals(*name) { return ColorLevel.TrueColor }
+    }
+    // The terminfo names of terminals that always show 24-bit colors; `-direct` is ncurses' suffix for them (terminfo(5)).
+    for name in ["-direct", "kitty", "alacritty", "ghostty", "wezterm", "foot"] {
+        if term.contains(*name) { return ColorLevel.TrueColor }
+    }
+    return program.equals("Apple_Terminal") || term.contains("256") ? ColorLevel.Palette : ColorLevel.Basic
+}
+
+/// The value of the variable `name` in `env`, empty when it is not set.
+fn value(env: *Vec<String>, name: str) -> String {
     local key = String(name)
-    switch get(&key) {
+    switch lookup(env, &key) {
         case Option.Some(v) { return v.clone() }
         case Option.None { }
     }
     return String()
 }
 
-fn isSet(name: str) -> bool {
-    return value(name).length() > 0
+fn isSet(env: *Vec<String>, name: str) -> bool {
+    return value(env, name).length() > 0
 }

@@ -1,5 +1,7 @@
-// xl-color: ANSI colors and styles for terminal output, switched off by NO_COLOR, TERM=dumb and redirection (detect.xl).
+// xl-color: ANSI colors and styles for terminal output, fitted to what the terminal shows and switched off by NO_COLOR,
+// TERM=dumb and redirection (detect.xl).
 export * from "attribute"
-export * from "detect"
-export * from "color"
+export { ColorLevel, colorLevel, setLevel, enabled, setEnabled, resetEnabled } from "detect"
+export { Rgb, parseHex, hsl } from "rgb"
+export { Color } from "color"
 export * from "helpers"
