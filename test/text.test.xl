@@ -1,0 +1,81 @@
+// Unit tests: `strip`, the column width of text and the layout functions built on it.
+from "std" import String, Suite, T, suiteInit, test, suiteRun, expectEq, expectEqStr
+from "../index" import Color, setEnabled, red, bold, strip, displayWidth, padEnd, padStart, center, truncate
+
+fn same(t: *T, got: String, want: str) {
+    expectEqStr(t, got.asStr(), want)
+}
+
+fn wide(t: *T, s: str, want: i64) {
+    expectEq(t, displayWidth(s) as i64, want)
+}
+
+fn stripping(t: *T) {
+    setEnabled(true)
+    local c = Color()
+    c.rgb(1, 2, 3)
+    local colored = c.wrap("rgb")
+    same(t, strip(colored.asStr()), "rgb")
+    local mixed = red("a")
+    mixed.append(" b ")
+    mixed.append(bold("ç"))
+    same(t, strip(mixed.asStr()), "a b ç")
+    same(t, strip("no escapes"), "no escapes")
+    same(t, strip("lone \x1b and \x1b\x1b[1mend"), "lone \x1b and \x1bend")
+    same(t, strip("cut \x1b"), "cut \x1b")
+    same(t, strip("cut \x1b[31"), "cut ")
+    same(t, strip("\x1b]0;title\x07x\x1b]8;;u\x1b\\y"), "xy")
+    same(t, strip("\x1b]open"), "\x1b]open")
+}
+
+fn widths(t: *T) {
+    setEnabled(true)
+    wide(t, "", 0)
+    wide(t, "şöyle", 5)
+    // By their bytes: U+0301, Hangul jamo, U+FE0F, a skin tone and U+200D, which an editor would not show.
+    wide(t, "e\xcc\x81", 1)
+    wide(t, "日本", 4)
+    wide(t, "한\xe1\x84\x92\xe1\x85\xa1", 4)
+    wide(t, "🙂", 2)
+    wide(t, "❤\xef\xb8\x8f", 2)
+    wide(t, "👍\xf0\x9f\x8f\xbd", 2)
+    wide(t, "👩\xe2\x80\x8d👩\xe2\x80\x8d👧", 2)
+    wide(t, "🇹🇷🇯🇵", 4)
+    wide(t, "a\nlonger\nb", 6)
+    wide(t, "\xff", 1)
+    local colored = red("日本")
+    wide(t, colored.asStr(), 4)
+}
+
+fn padding(t: *T) {
+    setEnabled(true)
+    same(t, padEnd("ab", 4), "ab  ")
+    same(t, padStart("日", 4), "  日")
+    same(t, center("ab", 5), " ab  ")
+    same(t, padEnd("abc", 2), "abc")
+    local cell = red("ab")
+    same(t, padEnd(cell.asStr(), 4), "\x1b[31mab\x1b[0m  ")
+}
+
+fn cutting(t: *T) {
+    setEnabled(true)
+    same(t, truncate("abcdef", 6), "abcdef")
+    same(t, truncate("abcdef", 4), "abc…")
+    same(t, truncate("abcdef", 5, "..."), "ab...")
+    same(t, truncate("abcdef", 2, "..."), "ab")
+    same(t, truncate("abcdef", 0), "")
+    same(t, truncate("日本語", 4), "日…")
+    same(t, truncate("a👩\xe2\x80\x8d👧bcd", 4), "a👩\xe2\x80\x8d👧…")
+    local cell = red("abcdef")
+    same(t, truncate(cell.asStr(), 3), "\x1b[31mab…\x1b[0m")
+}
+
+@entry fn main() -> i32 {
+    local s: Suite
+    suiteInit(&s)
+    test(&s, "strip", stripping)
+    test(&s, "display width", widths)
+    test(&s, "padding", padding)
+    test(&s, "truncate", cutting)
+    return suiteRun(&s)
+}
