@@ -1,0 +1,73 @@
+// Styles written as text, for configuration files and command line options: `parseStyle("bold white on #aa0000")`.
+from "std" import String, Option, splitAsciiWhitespace
+from "std/str/num" import toI64
+from "attribute" import Attribute
+from "color" import Color
+from "rgb" import parseHex
+
+struct Style { name: str, attribute: Attribute }
+
+global STYLES: [Style; 10] = [
+    Style { name: "bold", attribute: Attribute.Bold },
+    Style { name: "faint", attribute: Attribute.Faint },
+    Style { name: "italic", attribute: Attribute.Italic },
+    Style { name: "underline", attribute: Attribute.Underline },
+    Style { name: "doubleUnderline", attribute: Attribute.DoubleUnderline },
+    Style { name: "blink", attribute: Attribute.Blink },
+    Style { name: "reverse", attribute: Attribute.Reverse },
+    Style { name: "hidden", attribute: Attribute.Hidden },
+    Style { name: "strike", attribute: Attribute.Strike },
+    Style { name: "overline", attribute: Attribute.Overline }
+]
+
+// By palette index 0-15, named like the functions of helpers.xl.
+global COLORS: [str; 16] = [
+    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    "gray", "hiRed", "hiGreen", "hiYellow", "hiBlue", "hiMagenta", "hiCyan", "hiWhite"
+]
+
+/// The style `spec` names, words separated by spaces; None when it is empty or has a word that is not one of these:
+/// - a style: `bold`, `faint`, `italic`, `underline`, `doubleUnderline`, `blink`, `reverse`, `hidden`, `strike`, `overline`
+/// - a color: `red`, `hiRed`, `gray`, ... (the names of the functions), `#ff8800`, `#f80`, or `color(208)` of the palette
+/// - `on` before a color: that color as the background
+export fn parseStyle(spec: str) -> Option<Color> {
+    local style = Color()
+    local background = false
+    for word in splitAsciiWhitespace(spec) {
+        if !background && word.equals("on") {
+            background = true
+            continue
+        }
+        if !addColor(&style, word, background) && (background || !addStyle(&style, word)) { return Option.None }
+        background = false
+    }
+    if background || style.isEmpty() { return Option.None }
+    return Option.Some(style)
+}
+
+fn addStyle(style: *Color, word: *String) -> bool {
+    for known in STYLES {
+        if word.equals(known.name) {
+            style.add(known.attribute)
+            return true
+        }
+    }
+    return false
+}
+
+fn addColor(style: *Color, word: *String, background: bool) -> bool {
+    if word.startsWith("#") { return background ? style.bgHex(word.asStr()) : style.hex(word.asStr()) }
+    for name, i in COLORS {
+        if word.equals(*name) {
+            local code = (i < 8 ? 30 + i : 82 + i) + (background ? 10 : 0)
+            style.add(code as u8 as Attribute)
+            return true
+        }
+    }
+    if !word.startsWith("color(") || !word.endsWith(")") { return false }
+    local digits = word.slice(6, word.length() - 7)
+    local n: i64 = 0
+    if !toI64(&digits, &n) || n < 0 || n > 255 { return false }
+    if background { style.bg256(n as u8) } else { style.fg256(n as u8) }
+    return true
+}

@@ -1,6 +1,6 @@
 // Unit tests: `strip`, the column width of text and the layout functions built on it.
 from "std" import String, Suite, T, suiteInit, test, suiteRun, expectEq, expectEqStr
-from "../index" import Color, setEnabled, red, bold, strip, displayWidth, padEnd, padStart, center, truncate
+from "../index" import Color, setEnabled, red, bold, link, strip, displayWidth, padEnd, padStart, center, truncate
 
 fn same(t: *T, got: String, want: str) {
     expectEqStr(t, got.asStr(), want)
@@ -45,6 +45,8 @@ fn widths(t: *T) {
     wide(t, "\xff", 1)
     local colored = red("日本")
     wide(t, colored.asStr(), 4)
+    local linked = link("here", "https://example.com")
+    wide(t, linked.asStr(), 4)
 }
 
 fn padding(t: *T) {

@@ -1,0 +1,83 @@
+// Unit tests: style names, markup, gradients and links.
+from "std" import String, Option, Suite, T, suiteInit, test, suiteRun, expectEqStr, expectTrue
+from "../index" import ColorLevel, Rgb, setEnabled, setLevel, parseStyle, markup, escapeMarkup, gradient, rainbow, link, red, strip
+
+fn same(t: *T, got: String, want: str) {
+    expectEqStr(t, got.asStr(), want)
+}
+
+/// The sequence of the style `spec`, or `none`.
+fn styled(spec: str) -> String {
+    switch parseStyle(spec) {
+        case Option.Some(style) { return style.sequence() }
+        case Option.None { }
+    }
+    return String("none")
+}
+
+fn styles(t: *T) {
+    setEnabled(true)
+    same(t, styled("bold red"), "\x1b[1;31m")
+    same(t, styled("  hiWhite   on blue "), "\x1b[97;44m")
+    same(t, styled("gray on hiRed"), "\x1b[90;101m")
+    same(t, styled("#f80 on #000000 overline"), "\x1b[38;2;255;136;0;48;2;0;0;0;53m")
+    same(t, styled("color(208) on color(0)"), "\x1b[38;5;208;48;5;0m")
+    for bad in ["", "on", "red on", "on bold", "on on red", "Red", "#12", "color(256)", "color(-1)", "color()", "color(", "12"] {
+        same(t, styled(*bad), "none")
+    }
+}
+
+fn tags(t: *T) {
+    setEnabled(true)
+    same(t, markup("[bold red]error:[/] text"), "\x1b[1;31merror:\x1b[0m text")
+    same(t, markup("[red]a[bold]b[/]c[/]d"), "\x1b[31ma\x1b[0m\x1b[31;1mb\x1b[0m\x1b[31mc\x1b[0md")
+}
+
+fn plainBrackets(t: *T) {
+    setEnabled(true)
+    same(t, markup("list[0] [x] [] [/] ["), "list[0] [x] [] [/] [")
+    same(t, markup("[[red]"), "[red]")
+    same(t, markup("[red]open"), "\x1b[31mopen\x1b[0m")
+    same(t, markup("[a[red]b[/]"), "[a\x1b[31mb\x1b[0m")
+    local safe = escapeMarkup("[red]a[[0]")
+    same(t, markup(safe.asStr()), "[red]a[[0]")
+    setEnabled(false)
+    same(t, markup("[bold red]error:[/] text"), "error: text")
+}
+
+fn gradients(t: *T) {
+    local (black, white) = (Rgb { r: 0, g: 0, b: 0 }, Rgb { r: 255, g: 255, b: 255 })
+    setEnabled(true)
+    same(t, gradient("ab\nc", black, white), "\x1b[38;2;0;0;0ma\x1b[38;2;255;255;255mb\x1b[0m\n\x1b[38;2;0;0;0mc\x1b[0m")
+    same(t, gradient("", black, white), "")
+    same(t, gradient("x", black, white), "\x1b[38;2;0;0;0mx\x1b[0m")
+    local colored = red("ab")
+    same(t, gradient(colored.asStr(), black, black), "\x1b[38;2;0;0;0mab\x1b[0m")
+    local arc = rainbow("renkli yazı")
+    same(t, strip(arc.asStr()), "renkli yazı")
+    expectTrue(t, arc.startsWith("\x1b[38;2;255;51;51mr"))
+    setLevel(ColorLevel.Basic)
+    same(t, gradient("abcd", black, black), "\x1b[30mabcd\x1b[0m")
+    setLevel(ColorLevel.None)
+    same(t, rainbow("abc"), "abc")
+}
+
+fn links(t: *T) {
+    setEnabled(true)
+    same(t, link("site", "https://example.com/a"), "\x1b]8;;https://example.com/a\x1b\\site\x1b]8;;\x1b\\")
+    same(t, link("x", "a b\x07ç"), "\x1b]8;;a%20b%07%C3%A7\x1b\\x\x1b]8;;\x1b\\")
+    setEnabled(false)
+    same(t, link("site", "https://example.com"), "site (https://example.com)")
+    same(t, link("https://example.com", "https://example.com"), "https://example.com")
+}
+
+@entry fn main() -> i32 {
+    local s: Suite
+    suiteInit(&s)
+    test(&s, "parseStyle", styles)
+    test(&s, "markup tags", tags)
+    test(&s, "markup brackets", plainBrackets)
+    test(&s, "gradients", gradients)
+    test(&s, "links", links)
+    return suiteRun(&s)
+}

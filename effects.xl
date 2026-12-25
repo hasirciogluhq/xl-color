@@ -1,0 +1,96 @@
+// Colors that change along the text, and links.
+from "std" import String, Vec
+from "color" import Color, RESET
+from "detect" import enabled
+from "rgb" import Rgb, hsl
+from "text" import Steps, displayWidth, strip
+
+/// `s` running from the color `start` on its left to `end` on its right. Several lines share the same columns, so ASCII art
+/// keeps a straight gradient. Colors `s` already has are removed.
+export fn gradient(s: str, start: Rgb, end: Rgb) -> String {
+    local stops = Vec<Rgb>()
+    stops.push(start)
+    stops.push(end)
+    return gradient(s, &stops)
+}
+
+/// `gradient` through any number of colors, evenly spaced; `s` unchanged when there is none.
+export fn gradient(s: str, stops: *Vec<Rgb>) -> String {
+    if !enabled() || stops.isEmpty() { return String(s) }
+    local plain = strip(s)
+    local width = displayWidth(plain.asStr())
+    local steps = Steps(plain.asStr())
+    local out = String()
+    local current = String()                // the sequence in effect at the end of `out`
+    local column: usize = 0
+    while steps.next() {
+        local text = steps.text()
+        if text[0] == b'\n' {
+            if current.length() > 0 { out.append(RESET) }
+            current.clear()
+            column = 0
+        } else if steps.width > 0 {
+            local color = Color()
+            color.rgb(colorAt(stops, column, width))
+            local sequence = color.sequence()
+            // Neighbors can share a color, always so on a terminal with few of them.
+            if !sequence.equals(&current) {
+                out.append(&sequence)
+                current = sequence
+            }
+            column += steps.width
+        }
+        out.append(text)
+    }
+    if current.length() > 0 { out.append(RESET) }
+    return out
+}
+
+/// `s` in the colors of the rainbow.
+export fn rainbow(s: str) -> String {
+    local stops = Vec<Rgb>()
+    for i in 0..=5 { stops.push(hsl(i as f64 * 60.0, 1.0, 0.6)) }
+    return gradient(s, &stops)
+}
+
+/// The color of `column` when `stops` are spread over `width` columns, the first on column 0 and the last on the last column.
+fn colorAt(stops: *Vec<Rgb>, column: usize, width: usize) -> Rgb {
+    local last = stops.length() - 1
+    if last == 0 || width < 2 { return *stops.first() }
+    local at = (column * last) as f64 / (width - 1) as f64
+    local i = at as usize
+    return i >= last ? *stops.last() : stops.get(i).mix(*stops.get(i + 1), at - i as f64)
+}
+
+/// `text` as a link to `url`, which the terminal opens on a click (OSC 8,
+/// https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda). A terminal without links shows the text alone. When
+/// standard output shows no escape sequences the result is `text (url)`, or the URL once when both are the same.
+export fn link(text: str, url: str) -> String {
+    local out = String()
+    if !enabled() {
+        out.append(text)
+        if text != url {
+            out.append(" (")
+            out.append(url)
+            out.append(")")
+        }
+        return out
+    }
+    out.append("\x1b]8;;")
+    for b in url {
+        // Only printable ASCII may stand in the sequence; everything else is percent-encoded, so no URL can end it early.
+        if b > 32 && b < 127 { out.push(b) } else {
+            out.push(b'%')
+            out.push(hexDigit(b / 16))
+            out.push(hexDigit(b % 16))
+        }
+    }
+    out.append("\x1b\\")
+    out.append(text)
+    out.append("\x1b]8;;\x1b\\")
+    return out
+}
+
+fn hexDigit(n: u8) -> u8 {
+    return n < 10 ? b'0' + n : b'A' + n - 10
+}
