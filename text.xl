@@ -1,0 +1,190 @@
+// Measuring and laying out text that may hold escape sequences: `strip` removes them, `displayWidth` counts terminal columns,
+// and the padding and cutting functions work on those columns, so colored cells line up.
+from "std" import String
+from "std/encoding/utf8" import utf8Decode
+from "widths" import codePointWidth
+
+define ESC = 27
+define BEL = 7
+define ZWJ = 0x200d             // joins emoji into one
+define EMOJI_STYLE = 0xfe0f     // draws the character before it as an emoji, two columns wide
+
+/// The length of the escape sequence at `s[i..]`, or 0 when none starts there. A CSI sequence is `ESC [`, parameter and
+/// intermediate bytes, then one final byte 0x40-0x7E (ECMA-48 section 5.4); one that is cut off runs to the end of `s`. An OSC
+/// sequence (links, titles) is `ESC ]` up to BEL or `ESC \` (ECMA-48 section 5.6); without that end it is no sequence.
+export fn sequenceLength(s: str, i: usize) -> usize {
+    if i + 1 >= s.len || s[i] != ESC { return 0 }
+    if s[i + 1] == b'[' {
+        for at in i + 2..s.len {
+            if s[at] >= 0x40 && s[at] <= 0x7e { return at + 1 - i }
+        }
+        return s.len - i
+    }
+    if s[i + 1] == b']' {
+        for at in i + 2..s.len {
+            if s[at] == BEL { return at + 1 - i }
+            if s[at] == ESC && at + 1 < s.len && s[at + 1] == b'\\' { return at + 2 - i }
+        }
+    }
+    return 0
+}
+
+/// `s` without its escape sequences (colors, cursor movement, links), to measure or log colored text. An ESC that starts no
+/// sequence is kept.
+export fn strip(s: str) -> String {
+    local out = String()
+    local i: usize = 0
+    while i < s.len {
+        local n = sequenceLength(s, i)
+        if n == 0 {
+            out.push(s[i])
+            n = 1
+        }
+        i += n
+    }
+    return out
+}
+
+/// Walks `s` one step at a time: a step is an escape sequence or one character as the reader sees it, with the marks, joiners
+/// and modifiers that belong to it.
+export class Steps {
+    s: str
+    start: usize                // the step is s[start..end]
+    end: usize
+    width: usize                // its columns
+    escape: bool                // it is an escape sequence
+
+    fn init(self, s: str) {
+        self.s = s
+        self.start = 0
+        self.end = 0
+        self.width = 0
+        self.escape = false
+    }
+
+    /// Goes to the next step; false at the end of the text.
+    fn next(self) -> bool {
+        self.start = self.end
+        self.width = 0
+        if self.start >= self.s.len { return false }
+        local sequence = sequenceLength(self.s, self.start)
+        self.escape = sequence > 0
+        if self.escape {
+            self.end += sequence
+            return true
+        }
+        local n: usize = 0
+        local first = decode(self.s, self.end, &n)
+        self.end += n
+        self.width = codePointWidth(first)
+        if self.width == 0 { return true }          // a control character, or a mark with nothing before it
+        local flag = isRegional(first)
+        while self.end < self.s.len {
+            local cp = decode(self.s, self.end, &n)
+            if flag && isRegional(cp) {             // two regional indicators are one flag
+                self.width = 2
+                flag = false
+            } else if cp == ZWJ {
+                self.end += n
+                if self.end >= self.s.len { break }
+                decode(self.s, self.end, &n)        // the joined character adds no columns
+            } else if cp == EMOJI_STYLE {
+                self.width = 2
+            } else if !(isSkinTone(cp) && self.width == 2) && !(cp >= 0x300 && codePointWidth(cp) == 0) {
+                break
+            }
+            self.end += n
+        }
+        return true
+    }
+
+    /// The bytes of the step.
+    fn text(self) -> str {
+        return self.s[self.start..self.end]
+    }
+}
+
+/// The code point at `s[i..]` and its length in `n`; an invalid byte is U+FFFD and one byte long.
+fn decode(s: str, i: usize, n: *usize) -> u32 {
+    local cp = utf8Decode(s[i..].ptr, s.len - i, n)
+    if cp >= 0 && *n > 0 { return cp as u32 }
+    *n = 1
+    return 0xfffd
+}
+
+fn isRegional(cp: u32) -> bool {
+    return cp >= 0x1f1e6 && cp <= 0x1f1ff
+}
+
+fn isSkinTone(cp: u32) -> bool {
+    return cp >= 0x1f3fb && cp <= 0x1f3ff
+}
+
+/// The terminal columns `s` takes, without its escape sequences: East Asian characters and emoji take two, combining marks and
+/// control characters (a tab too) none. For several lines it is the widest one.
+export fn displayWidth(s: str) -> usize {
+    local steps = Steps(s)
+    local widest: usize = 0
+    local line: usize = 0
+    while steps.next() {
+        if s[steps.start] == b'\n' { line = 0 }
+        line += steps.width
+        if line > widest { widest = line }
+    }
+    return widest
+}
+
+/// `s`, one line of text, with spaces after it up to `columns`; a longer `s` is returned as it is.
+export fn padEnd(s: str, columns: usize) -> String {
+    return pad(s, 0, missing(s, columns))
+}
+
+/// `s` with spaces before it up to `columns`.
+export fn padStart(s: str, columns: usize) -> String {
+    return pad(s, missing(s, columns), 0)
+}
+
+/// `s` with spaces on both sides up to `columns`; an odd one goes after it.
+export fn center(s: str, columns: usize) -> String {
+    local spaces = missing(s, columns)
+    return pad(s, spaces / 2, spaces - spaces / 2)
+}
+
+fn missing(s: str, columns: usize) -> usize {
+    local width = displayWidth(s)
+    return width < columns ? columns - width : 0
+}
+
+fn pad(s: str, before: usize, after: usize) -> String {
+    local out = String(before, b' ')
+    out.append(s)
+    out.append(String(after, b' '))
+    return out
+}
+
+/// `s`, one line of text, cut to at most `columns` with `…` as its last column; a shorter `s` is returned as it is. The escape
+/// sequences after the cut are kept, so every color and link still ends.
+export fn truncate(s: str, columns: usize) -> String {
+    return truncate(s, columns, "…")
+}
+
+/// `truncate` with another ending; it is left out when it is wider than `columns`.
+export fn truncate(s: str, columns: usize, ending: str) -> String {
+    if displayWidth(s) <= columns { return String(s) }
+    local tail = displayWidth(ending) <= columns ? ending : ""
+    local room = columns - displayWidth(tail)
+    local out = String()
+    local steps = Steps(s)
+    local cut = false
+    while steps.next() {
+        if !steps.escape && !cut && steps.width > room {
+            out.append(tail)
+            cut = true
+        }
+        if steps.escape || !cut {
+            out.append(steps.text())
+            room -= steps.width
+        }
+    }
+    return out
+}

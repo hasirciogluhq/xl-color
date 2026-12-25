@@ -1,5 +1,4 @@
-// Short forms: `red("error")` is `Color(Attribute.FgRed).wrap("error")`, `style(...)` builds a `Color` from several attributes,
-// and `strip` removes escape sequences again.
+// Short forms: `red("error")` is `Color(Attribute.FgRed).wrap("error")`, `style(...)` builds a `Color` from several attributes.
 from "std" import String
 from "attribute" import Attribute
 from "color" import Color
@@ -53,32 +52,3 @@ export fn blink(s: str) -> String { return paint(Attribute.Blink, s) }
 export fn hidden(s: str) -> String { return paint(Attribute.Hidden, s) }
 export fn reverse(s: str) -> String { return paint(Attribute.Reverse, s) }
 export fn strike(s: str) -> String { return paint(Attribute.Strike, s) }
-
-define ESC = 27
-define CSI = 91             // `[` after ESC
-
-/// `s` without its escape sequences, to measure or log colored text. A CSI sequence is `ESC [`, parameter and intermediate
-/// bytes, then one final byte 0x40-0x7E (ECMA-48 section 5.4); an ESC that starts no CSI sequence is kept.
-export fn strip(s: str) -> String {
-    local out = String()
-    local afterEsc = false
-    local inCsi = false
-    for b in s {
-        if inCsi {
-            inCsi = b < 0x40 || b > 0x7e
-        } else if afterEsc {
-            afterEsc = b == ESC
-            inCsi = b == CSI
-            if !inCsi {
-                out.push(ESC)
-                if !afterEsc { out.push(b) }
-            }
-        } else if b == ESC {
-            afterEsc = true
-        } else {
-            out.push(b)
-        }
-    }
-    if afterEsc { out.push(ESC) }
-    return out
-}

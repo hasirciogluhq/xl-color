@@ -5,3 +5,4 @@ export { ColorLevel, colorLevel, setLevel, enabled, setEnabled, resetEnabled } f
 export { Rgb, parseHex, hsl } from "rgb"
 export { Color } from "color"
 export * from "helpers"
+export { strip, displayWidth, padEnd, padStart, center, truncate } from "text"
