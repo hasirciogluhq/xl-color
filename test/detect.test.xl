@@ -1,6 +1,6 @@
 // Unit tests: the level `decide` picks for an environment, without reading the real one.
-from "std" import String, Vec, Suite, T, suiteInit, test, suiteRun, expectEq, split
-from "../detect" import ColorLevel, decide
+from "std" import String, Vec, Suite, T, suiteInit, test, suiteRun, expectEq, expectTrue, expectFalse, split
+from "../detect" import ColorLevel, decide, interprets
 
 /// Expects `want` for the environment `vars` (`NAME=value`, separated by spaces).
 fn level(t: *T, vars: str, terminal: bool, want: ColorLevel) {
@@ -34,10 +34,26 @@ fn switches(t: *T) {
     level(t, "FORCE_COLOR=2", false, ColorLevel.Palette)
 }
 
+fn speaks(vars: str) -> bool {
+    local env = split(vars, " ")
+    return interprets(&env)
+}
+
+fn windows(t: *T) {
+    expectTrue(t, speaks("WT_SESSION=1"))
+    expectTrue(t, speaks("ANSICON=80x25"))
+    expectTrue(t, speaks("TERM_PROGRAM=vscode"))
+    expectTrue(t, speaks("TERM=xterm"))
+    expectTrue(t, speaks("ConEmuANSI=ON"))
+    expectFalse(t, speaks("ConEmuANSI=OFF"))
+    expectFalse(t, speaks("TERM= PATH=x"))
+}
+
 @entry fn main() -> i32 {
     local s: Suite
     suiteInit(&s)
     test(&s, "terminals", terminals)
     test(&s, "environment switches", switches)
+    test(&s, "terminals on Windows", windows)
     return suiteRun(&s)
 }
