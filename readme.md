@@ -182,7 +182,7 @@ A color the terminal cannot show becomes the nearest one it can, so `#ff8800` is
 ```bash
 xl test                              # unit tests
 xl run examples/demo.xl              # every kind of color once
-test/run.sh <xlc> <stdlib dir>       # what CI runs: the unit tests, then the demo with colors off and forced on
+test/run.sh                          # what CI runs: the unit tests, then the demo with colors off and forced on
 python3 scripts/width-table.py       # the Unicode tables of widths.xl, for a new Unicode version
 ```
 
