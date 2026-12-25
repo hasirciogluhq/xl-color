@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/hasirciogluhq/xl-color/compare/v0.2.0...v0.2.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* write colors in MSYS2, Cygwin and ConEmu on Windows ([#4](https://github.com/hasirciogluhq/xl-color/issues/4)) ([fb2fefb](https://github.com/hasirciogluhq/xl-color/commit/fb2fefbc617f1d4b9757afddd5313db9297bdb44))
+
 ## [0.2.0](https://github.com/hasirciogluhq/xl-color/compare/v0.1.3...v0.2.0) (2026-12-25)
 
 
