@@ -1,6 +1,6 @@
 // Unit tests: `strip`, the column width of text and the layout functions built on it.
 from "std" import String, Suite, T, suiteInit, test, suiteRun, expectEq, expectEqStr
-from "../index" import Color, setEnabled, red, bold, link, strip, displayWidth, padEnd, padStart, center, truncate
+from "../src/index" import Color, setEnabled, red, bold, link, strip, displayWidth, padEnd, padStart, center, truncate
 
 fn same(t: *T, got: String, want: str) {
     expectEqStr(t, got.asStr(), want)

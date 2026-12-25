@@ -1,6 +1,6 @@
 // Unit tests: style names, markup, gradients and links.
 from "std" import String, Option, Suite, T, suiteInit, test, suiteRun, expectEqStr, expectTrue
-from "../index" import ColorLevel, Rgb, setEnabled, setLevel, parseStyle, markup, escapeMarkup, gradient, rainbow, link, red, strip
+from "../src/index" import ColorLevel, Rgb, setEnabled, setLevel, parseStyle, markup, escapeMarkup, gradient, rainbow, link, red, strip
 
 fn same(t: *T, got: String, want: str) {
     expectEqStr(t, got.asStr(), want)

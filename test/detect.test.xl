@@ -1,6 +1,6 @@
 // Unit tests: the level `decide` picks for an environment, without reading the real one.
 from "std" import String, Vec, Suite, T, suiteInit, test, suiteRun, expectEq, expectTrue, expectFalse, split
-from "../detect" import ColorLevel, decide, interprets
+from "../src/detect" import ColorLevel, decide, interprets
 
 /// Expects `want` for the environment `vars` (`NAME=value`, separated by spaces).
 fn level(t: *T, vars: str, terminal: bool, want: ColorLevel) {

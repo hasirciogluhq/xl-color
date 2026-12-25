@@ -1,6 +1,6 @@
 // Every kind of color once: `xl run examples/demo.xl` (NO_COLOR=1 or a pipe shows the plain text).
 from "std" import println
-from "../index" import Attribute, Color, Rgb, style, red, green, yellow, cyan, gray, bold, markup, gradient, rainbow, link, padEnd
+from "../src/index" import Attribute, Color, Rgb, style, red, green, yellow, cyan, gray, bold, markup, gradient, rainbow, link, padEnd
 
 @entry fn main() -> i32 {
     println(red("error: something failed").asStr())
