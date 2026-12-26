@@ -12,7 +12,7 @@
 //      sets ANSICON, VS Code and others set TERM_PROGRAM, MSYS2/Cygwin/Git Bash set TERM).
 //   7. COLORTERM, TERM_PROGRAM and TERM name the depth; a terminal that says nothing gets the 16 basic colors.
 from "std" import String, Vec, Option, files
-from "std/os/env" import list, lookup
+from "std/os/env" import get
 
 /// How many colors an output shows. `Color` turns a color the output cannot show into the nearest one it can.
 export enum ColorLevel: u8 {
@@ -75,7 +75,7 @@ export fn enabled(fd: i32) -> bool {
 }
 
 fn detect(fd: i32) -> ColorLevel {
-    local env = list()
+    local env = environment()
     local terminal = files.isTerminal(fd)
 #if os == "windows"
     local console = terminal && files.enableEscapes(fd)
@@ -119,12 +119,39 @@ export fn decide(env: *Vec<String>, terminal: bool, trueColor: bool) -> ColorLev
     return program.equals("Apple_Terminal") || term.contains("256") ? ColorLevel.Palette : ColorLevel.Basic
 }
 
-/// The value of the variable `name` in `env`, empty when it is not set.
+/// The variables of this process that detection reads, as `NAME=value` entries.
+fn environment() -> Vec<String> {
+    local all = Vec<String>()
+    for name in ["FORCE_COLOR", "NO_COLOR", "CLICOLOR_FORCE", "CLICOLOR", "TERM", "COLORTERM", "TERM_PROGRAM", "WT_SESSION",
+                 "ANSICON", "ConEmuANSI"] {
+        local key = String(*name)
+        switch get(&key) {
+            case Option.Some(found) {
+                local entry = key.clone()
+                entry.push(b'=')
+                entry.append(&found)
+                all.push(entry)
+            }
+            case Option.None { }
+        }
+    }
+    return all
+}
+
+/// The value of the variable `name` in `env`, empty when it is not set. Windows names compare without regard to case.
 fn value(env: *Vec<String>, name: str) -> String {
-    local key = String(name)
-    switch lookup(env, &key) {
-        case Option.Some(v) { return v.clone() }
-        case Option.None { }
+    local want = String(name)
+    want.push(b'=')
+    for i in 0..env.length() {
+        local entry: *String = env.get(i)
+        if entry.length() < want.length() { continue }
+        local head = entry.slice(0, want.length())
+#if os == "windows"
+        local same = head.equalsIgnoreCase(want.asStr())
+#else
+        local same = head.equals(&want)
+#endif
+        if same { return entry.slice(want.length(), entry.length() - want.length()) }
     }
     return String()
 }
