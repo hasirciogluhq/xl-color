@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/hasirciogluhq/xl-color/compare/v0.2.2...v0.2.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* read the environment with get, which every std release has ([655561a](https://github.com/hasirciogluhq/xl-color/commit/655561ad810cb1b5d9d32b261f739734974362da))
+
 ## [0.2.2](https://github.com/hasirciogluhq/xl-color/compare/v0.2.1...v0.2.2) (2026-12-25)
 
 
